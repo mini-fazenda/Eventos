@@ -1,16 +1,18 @@
 /* Só interface social e rede. O jogo, personagem, cenário e câmera são desenhados pela engine da Vila da Colheita. */
 (()=>{'use strict';
  let socket=null,origin='',endpoint='',uid='',room='',joined=false,paused=false,profile=null,attempt=0,reconnectTimer=0,lockedUntil=0;
- let recentSends=[],farmName='',typingTimer=0,typingActive=false;
+ let moderator=false,muted=false;let recentSends=[],farmName='',typingTimer=0,typingActive=false;
  const names=new Map(),MAX_CHAT=75;
  const $=selector=>document.querySelector(selector);
  const notify=(type,extra={})=>{if(origin)window.parent.postMessage({type,...extra},origin)};
  function send(msg){if(socket?.readyState===WebSocket.OPEN)socket.send(JSON.stringify(msg))}
+ function muteUI(value){muted=value===true;const b=$('#muteAll'),input=$('#message');b.hidden=!moderator;b.textContent=muted?'Desmutar todos':'Silenciar todos';input.disabled=muted&&!moderator;$('#chat button[type=submit]').disabled=input.disabled;input.placeholder=input.disabled?'Chat silenciado pela moderação':'Converse com os fazendeiros…';if(input.disabled)stopTyping();}
+ $('#muteAll').onclick=()=>{if(joined&&moderator)send({t:'mute-all',muted:!muted});};
  function stopTyping(){clearTimeout(typingTimer);typingTimer=0;if(typingActive){typingActive=false;send({t:'typing',active:false})}}
-  function markTyping(){if(!joined||paused)return;typingActive=true;send({t:'typing',active:true});clearTimeout(typingTimer);typingTimer=setTimeout(stopTyping,1500)}
-  function add(name,message){
+  function markTyping(){if(!joined||paused||muted&&!moderator)return;typingActive=true;send({t:'typing',active:true});clearTimeout(typingTimer);typingTimer=setTimeout(stopTyping,1500)}
+  function add(name,message,mod=false){
   const li=document.createElement('li'),bold=document.createElement('strong');
-  bold.textContent=String(name||'Fazendeiro').slice(0,26)+': ';
+  if(mod)bold.style.color='#b17b10';bold.textContent=String(name||'Fazendeiro').slice(0,26)+': ';
   li.append(bold,document.createTextNode(String(message||'').slice(0,MAX_CHAT)));
   $('#messages').append(li);while($('#messages').children.length>35)$('#messages').firstElementChild.remove();
   $('#messages').scrollTop=$('#messages').scrollHeight;
@@ -24,7 +26,7 @@
   ws.onmessage=event=>{
    let message;try{message=JSON.parse(event.data)}catch{return}
    if(message.t==='welcome'){
-    uid=message.uid;room=message.room;joined=true;recentSends=[];lockedUntil=0;names.clear();for(const p of message.players||[])names.set(p.uid,String(p.name||'Fazendeiro').slice(0,26));
+    uid=message.uid;room=message.room;joined=true;moderator=message.moderator===true;muteUI(message.muted);recentSends=[];lockedUntil=0;names.clear();for(const p of message.players||[])names.set(p.uid,String(p.name||'Fazendeiro').slice(0,26));
     $('#room').textContent='Salão '+room+' • '+String(message.players.length+1)+' fazendeiros';
    }
    if(message.t==='sync'||message.t==='snapshot'){for(const p of message.players||[])names.set(p.uid,String(p.name||'Fazendeiro').slice(0,26))}
@@ -34,8 +36,10 @@
    }
    if(message.t==='chat'){
     if(message.name)names.set(message.uid,String(message.name).slice(0,12));
-    add(message.name||names.get(message.uid)||(message.uid===uid?farmName:'Fazendeiro'),message.text);
+    add(message.name||names.get(message.uid)||(message.uid===uid?farmName:'Fazendeiro'),message.text,message.moderator===true);
    }
+   if(message.t==='mute-all'){muteUI(message.muted);add('Sistema',muted?'Chat silenciado pela moderação.':'Chat liberado pela moderação.');}
+   if(message.t==='chat-muted'){muteUI(true);}
    if(message.t==='chat-limit'){
     lockedUntil=Date.now()+Math.max(1,Number(message.seconds)||15)*1000;
     recentSends=[];add('Sistema','Chat temporariamente bloqueado por '+Math.ceil((lockedUntil-Date.now())/1000)+' segundos.');
@@ -88,6 +92,7 @@
  const messageInput=$('#message');messageInput.addEventListener('input',markTyping);messageInput.addEventListener('blur',stopTyping);
   $('#chat').onsubmit=e=>{
   e.preventDefault();const input=$('#message'),msg=input.value.trim();if(!msg)return;
+  if(muted&&!moderator)return;
   if(!joined){add('Sistema','Reconectando ao servidor…');return}
   const now=Date.now();
   if(now<lockedUntil){add('Sistema','Aguarde '+Math.ceil((lockedUntil-now)/1000)+' segundos para conversar novamente.');return}
