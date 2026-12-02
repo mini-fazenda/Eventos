@@ -6,7 +6,7 @@
  const $=selector=>document.querySelector(selector);
  const notify=(type,extra={})=>{if(origin)window.parent.postMessage({type,...extra},origin)};
  function send(msg){if(socket?.readyState===WebSocket.OPEN)socket.send(JSON.stringify(msg))}
- function muteUI(value){muted=value===true;const b=$('#muteAll'),input=$('#message');b.hidden=!moderator;b.textContent=muted?'Desmutar todos':'Silenciar todos';input.disabled=muted&&!moderator;$('#chat button[type=submit]').disabled=input.disabled;input.placeholder=input.disabled?'Chat silenciado pela moderação':'Converse com os fazendeiros…';if(input.disabled)stopTyping();}
+ function muteUI(value){muted=value===true;const b=$('#muteAll'),input=$('#message');b.hidden=!moderator;b.textContent=muted?'Desmutar todos':'Silenciar todos';input.disabled=muted&&!moderator;$('#chat button[type=submit]').disabled=input.disabled;input.placeholder=input.disabled?'Chat silenciado pela moderação':'Converse com os fazendeiros…';if(input.disabled){stopTyping();notify('mf-salon-chat-engaged',{active:false});}}
  $('#muteAll').onclick=()=>{if(joined&&moderator)send({t:'mute-all',muted:!muted});};
  function stopTyping(){clearTimeout(typingTimer);typingTimer=0;if(typingActive){typingActive=false;send({t:'typing',active:false})}}
   function markTyping(){if(!joined||paused||muted&&!moderator)return;typingActive=true;send({t:'typing',active:true});clearTimeout(typingTimer);typingTimer=setTimeout(stopTyping,1500)}
@@ -79,6 +79,7 @@
    send({t:'sync'});
   }else if(event.origin===origin&&d.type==='mf-salon-type'){
    const input=$('#message');if(!input)return;
+   if(input.disabled)return;
    input.focus({preventScroll:true});
    const key=String(d.key||'');
    if(key==='Enter'){if(input.value.trim())$('#chat').requestSubmit();return}
@@ -89,7 +90,8 @@
    stopTyping();paused=true;clearTimeout(reconnectTimer);socket?.close();
   }
  });
- const messageInput=$('#message');messageInput.addEventListener('input',markTyping);messageInput.addEventListener('blur',stopTyping);
+ const messageInput=$('#message');messageInput.addEventListener('focus',()=>notify('mf-salon-chat-engaged',{active:true}));messageInput.addEventListener('input',()=>{markTyping();notify('mf-salon-chat-engaged',{active:true});});messageInput.addEventListener('blur',stopTyping);
+ messageInput.addEventListener('keydown',e=>{if(e.key==='Escape'){e.preventDefault();messageInput.blur();notify('mf-salon-chat-engaged',{active:false});}});
   $('#chat').onsubmit=e=>{
   e.preventDefault();const input=$('#message'),msg=input.value.trim();if(!msg)return;
   if(muted&&!moderator)return;
@@ -98,7 +100,7 @@
   if(now<lockedUntil){add('Sistema','Aguarde '+Math.ceil((lockedUntil-now)/1000)+' segundos para conversar novamente.');return}
   // O servidor é a autoridade do flood. Quatro envios sem pausa de 2 s
   // causam bloqueio, independentemente da aba ou reconexão.
-  stopTyping();send({t:'chat',text:msg.slice(0,MAX_CHAT)});input.value='';
+  stopTyping();send({t:'chat',text:msg.slice(0,MAX_CHAT)});input.value='';notify('mf-salon-chat-engaged',{active:false});
  };
  $('#hide').onclick=()=>{
   const list=$('#messages'),hidden=!list.hidden;
